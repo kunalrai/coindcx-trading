@@ -41,6 +41,22 @@ def test_ema_period_9_last_value():
     assert abs(result[2] - 105.6) < 0.0001
 
 
+def test_ema9_greater_than_ema15_in_uptrend():
+    # In a rising market EMA9 (faster) should be above EMA15 (slower)
+    closes = [float(i) for i in range(1, 31)]  # 1 to 30, steadily rising
+    ema9  = calc_ema(closes, 9)
+    ema15 = calc_ema(closes, 15)
+    assert ema9[-1] > ema15[-1]
+
+
+def test_ema9_less_than_ema15_in_downtrend():
+    # In a falling market EMA9 (faster) should be below EMA15 (slower)
+    closes = [float(i) for i in range(30, 0, -1)]  # 30 down to 1
+    ema9  = calc_ema(closes, 9)
+    ema15 = calc_ema(closes, 15)
+    assert ema9[-1] < ema15[-1]
+
+
 # ── Helper functions ─────────────────────────────────────────────────────────
 
 def make_candle(open_, high, low, close, volume=1000.0):
@@ -70,7 +86,6 @@ def test_signal_fires_on_valid_setup():
     # 50 hourly candles rising, last candle dips to EMA then closes back above
     hourly = _rising_candles(49, start=83000.0, step=10.0)
     # Last candle: low touches below EMA (~83490), closes above
-    ema9_approx = 83400.0  # approximate — actual value computed inside
     last = make_candle(
         open_=83450.0,
         high=83500.0,
