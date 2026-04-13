@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>CoinDCX Futures Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    body { background: #f3f4f6; color: #111827; font-family: 'Inter', system-ui, sans-serif; }
+    .card { background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+    .badge-long  { background: #dcfce7; color: #16a34a; border: 1px solid #86efac; }
+    .badge-short { background: #fee2e2; color: #dc2626; border: 1px solid #fca5a5; }
+    .badge-wait  { background: #fef9c3; color: #ca8a04; border: 1px solid #fde047; }
+    .tab-active  { border-bottom: 2px solid #2563eb; color: #2563eb; }
+    .tab-inactive{ border-bottom: 2px solid transparent; color: #6b7280; }
+    .positive { color: #16a34a; }
+    .negative { color: #dc2626; }
+    .neutral  { color: #6b7280; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #f3f4f6; }
+    ::-webkit-scrollbar-thumb { background: #d1d5db; border-radius: 4px; }
+    .glow-green { box-shadow: 0 0 16px rgba(22,163,74,0.12); }
+    .glow-red   { box-shadow: 0 0 16px rgba(220,38,38,0.12); }
+  </style>
+</head>
+<body x-data="dashboard()" x-init="init()" x-cloak>
+
+  <!-- TOP NAV -->
+  <nav class="border-b border-gray-200 px-6 py-3 flex items-center justify-between sticky top-0 z-50 bg-white shadow-sm">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-500 to-purple-600 flex items-center justify-center text-xs font-bold">CX</div>
+      <span class="font-semibold text-gray-900">CoinDCX Futures</span>
+      <span class="text-xs px-2 py-0.5 rounded-full bg-blue-50 text-blue-600 border border-blue-200">LIVE</span>
+    </div>
+    <div class="flex items-center gap-4 text-sm text-gray-500">
+      <span>Last sync: <span class="text-gray-800 font-medium" x-text="lastSync"></span></span>
+      <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+    </div>
+  </nav>
+
+  <div class="p-6 max-w-[1600px] mx-auto space-y-6">
+
+    <!-- ACCOUNT OVERVIEW CARDS -->
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <template x-for="stat in accountStats" :key="stat.label">
+        <div class="card p-4" :class="stat.glow">
+          <p class="text-xs text-gray-500 uppercase tracking-wider mb-1" x-text="stat.label"></p>
+          <p class="text-2xl font-bold" :class="stat.color" x-text="stat.value"></p>
+          <p class="text-xs mt-1" :class="stat.changeColor" x-text="stat.change"></p>
+        </div>
+      </template>
+    </div>
+
+    <!-- MAIN GRID -->
+    <div class="grid grid-cols-1 xl:grid-cols-3 gap-6">
+
+      <!-- LEFT: CHART + SIGNAL -->
+      <div class="xl:col-span-2 space-y-4">
+
+        <!-- Symbol Tabs -->
+        <div class="card p-4">
+          <div class="flex items-center justify-between mb-4">
+            <div class="flex gap-1">
+              <template x-for="sym in watchlist" :key="sym.symbol">
+                <button
+                  @click="selectSymbol(sym.symbol)"
+                  class="px-3 py-1.5 rounded-lg text-sm font-medium transition-all"
+                  :class="activeSymbol === sym.symbol ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100'"
+                  x-text="sym.symbol">
+                </button>
+              </template>
+            </div>
+            <div class="flex gap-2">
+              <template x-for="tf in timeframes" :key="tf">
+                <button
+                  @click="activeTimeframe = tf"
+                  class="px-2 py-1 rounded text-xs transition-all"
+                  :class="activeTimeframe === tf ? 'bg-gray-200 text-gray-900' : 'text-gray-500 hover:text-gray-800'"
+                  x-text="tf">
+                </button>
+              </template>
+            </div>
+          </div>
+
+          <!-- Price Header -->
+          <div class="flex items-center gap-4 mb-4">
+            <span class="text-3xl font-bold text-gray-900" x-text="currentPrice()"></span>
+            <span class="text-sm px-2 py-1 rounded" :class="priceChangeClass()" x-text="priceChange()"></span>
+            <span class="text-xs text-gray-500">24h Vol: <span class="text-gray-800 font-medium" x-text="currentVol()"></span></span>
+            <span class="text-xs text-gray-500">Funding: <span :class="fundingClass()" x-text="fundingRate()"></span></span>
+          </div>
+
+          <!-- Chart -->
+          <div id="chart" class="rounded-lg overflow-hidden border border-gray-100" style="height:320px;background:#ffffff"></div>
+        </div>
+
+        <!-- ACTIVE POSITIONS -->
+        <div class="card p-4">
+          <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Active Positions</h2>
+          <div class="overflow-x-auto">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="text-gray-500 text-xs uppercase border-b border-gray-200">
+                  <th class="text-left py-2 pr-4">Symbol</th>
+                  <th class="text-left py-2 pr-4">Side</th>
+                  <th class="text-right py-2 pr-4">Size</th>
+                  <th class="text-right py-2 pr-4">Entry</th>
+                  <th class="text-right py-2 pr-4">Mark</th>
+                  <th class="text-right py-2 pr-4">Liq.</th>
+                  <th class="text-right py-2 pr-4">Leverage</th>
+                  <th class="text-right py-2">PnL</th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="pos in positions" :key="pos.symbol">
+                  <tr class="border-b border-gray-100 hover:bg-gray-50 transition-colors">
+                    <td class="py-3 pr-4 font-medium text-gray-900" x-text="pos.symbol"></td>
+                    <td class="py-3 pr-4">
+                      <span class="px-2 py-0.5 rounded text-xs font-bold" :class="pos.side === 'LONG' ? 'badge-long' : 'badge-short'" x-text="pos.side"></span>
+                    </td>
+                    <td class="py-3 pr-4 text-right" x-text="pos.size"></td>
+                    <td class="py-3 pr-4 text-right" x-text="pos.entry"></td>
+                    <td class="py-3 pr-4 text-right text-gray-900" x-text="pos.mark"></td>
+                    <td class="py-3 pr-4 text-right text-gray-500" x-text="pos.liq"></td>
+                    <td class="py-3 pr-4 text-right text-gray-500" x-text="pos.leverage + 'x'"></td>
+                    <td class="py-3 text-right font-semibold" :class="pos.pnl >= 0 ? 'positive' : 'negative'" x-text="(pos.pnl >= 0 ? '+' : '') + pos.pnl + ' (' + pos.pnlPct + '%)'"></td>
+                  </tr>
+                </template>
+                <tr x-show="positions.length === 0">
+                  <td colspan="8" class="py-8 text-center text-gray-500">No open positions</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- RIGHT PANEL -->
+      <div class="space-y-4">
+
+        <!-- SIGNAL ENGINE -->
+        <div class="card p-4">
+          <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Signal Engine</h2>
+          <div class="space-y-3">
+            <template x-for="sig in signals" :key="sig.symbol">
+              <div class="p-3 rounded-lg border border-gray-200 hover:border-blue-400 transition-colors cursor-pointer" @click="selectSymbol(sig.symbol)">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="font-semibold text-gray-900 text-sm" x-text="sig.symbol"></span>
+                  <span class="text-xs px-2 py-0.5 rounded-full font-bold"
+                    :class="sig.signal === 'LONG' ? 'badge-long' : sig.signal === 'SHORT' ? 'badge-short' : 'badge-wait'"
+                    x-text="sig.signal">
+                  </span>
+                </div>
+                <!-- Confidence Bar -->
+                <div class="mb-2">
+                  <div class="flex justify-between text-xs text-gray-500 mb-1">
+                    <span>Confidence</span>
+                    <span x-text="sig.confidence + '%'"></span>
+                  </div>
+                  <div class="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div class="h-full rounded-full transition-all"
+                      :style="'width:' + sig.confidence + '%'"
+                      :class="sig.signal === 'LONG' ? 'bg-green-500' : sig.signal === 'SHORT' ? 'bg-red-500' : 'bg-yellow-500'">
+                    </div>
+                  </div>
+                </div>
+                <!-- Indicators -->
+                <div class="grid grid-cols-3 gap-1 text-xs">
+                  <div class="text-center p-1 rounded bg-gray-100">
+                    <div class="text-gray-500">RSI</div>
+                    <div :class="sig.rsi > 70 ? 'negative' : sig.rsi < 30 ? 'positive' : 'text-gray-800'" x-text="sig.rsi"></div>
+                  </div>
+                  <div class="text-center p-1 rounded bg-gray-100">
+                    <div class="text-gray-500">EMA</div>
+                    <div :class="sig.ema === 'BULL' ? 'positive' : sig.ema === 'BEAR' ? 'negative' : 'neutral'" x-text="sig.ema"></div>
+                  </div>
+                  <div class="text-center p-1 rounded bg-gray-100">
+                    <div class="text-gray-500">ATR</div>
+                    <div class="text-gray-900" x-text="sig.atr"></div>
+                  </div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- MARKET SCANNER -->
+        <div class="card p-4">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Market Scanner</h2>
+            <input
+              x-model="scanFilter"
+              placeholder="Filter..."
+              class="text-xs bg-gray-50 border border-gray-200 rounded px-2 py-1 text-gray-800 focus:outline-none focus:border-blue-400 w-24"
+            />
+          </div>
+          <div class="space-y-1 max-h-64 overflow-y-auto">
+            <template x-for="m in filteredMarkets" :key="m.symbol">
+              <div class="flex items-center justify-between py-2 px-2 rounded hover:bg-gray-100 cursor-pointer transition-colors" @click="selectSymbol(m.symbol)">
+                <div>
+                  <div class="text-sm font-medium text-gray-900" x-text="m.symbol"></div>
+                  <div class="text-xs text-gray-500" x-text="'Vol ' + m.vol"></div>
+                </div>
+                <div class="text-right">
+                  <div class="text-sm font-semibold text-gray-900" x-text="m.price"></div>
+                  <div class="text-xs font-medium" :class="parseFloat(m.change) >= 0 ? 'positive' : 'negative'" x-text="m.change + '%'"></div>
+                </div>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- RECENT ALERTS -->
+        <div class="card p-4">
+          <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-3">Alerts</h2>
+          <div class="space-y-2">
+            <template x-for="alert in alerts" :key="alert.id">
+              <div class="flex items-start gap-3 p-2 rounded-lg" :class="alert.triggered ? 'bg-amber-50 border border-amber-200' : 'bg-gray-50'">
+                <div class="w-2 h-2 rounded-full mt-1.5 flex-shrink-0" :class="alert.triggered ? 'bg-amber-500' : 'bg-gray-300'"></div>
+                <div class="flex-1 min-w-0">
+                  <div class="text-xs font-medium text-gray-800" x-text="alert.symbol + ' ' + alert.condition + ' ' + alert.value"></div>
+                  <div class="text-xs text-gray-500" x-text="alert.triggered ? 'Triggered ' + alert.time : 'Watching'"></div>
+                </div>
+                <span class="text-xs px-1.5 py-0.5 rounded" :class="alert.type === 'PRICE' ? 'bg-blue-100 text-blue-700' : 'bg-purple-100 text-purple-700'" x-text="alert.type"></span>
+              </div>
+            </template>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- BOTTOM: TRANSACTION HISTORY -->
+    <div class="card p-4">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">Transaction History</h2>
+        <div class="flex gap-2">
+          <template x-for="tab in ['ALL', 'FILLED', 'CANCELLED']" :key="tab">
+            <button
+              @click="txTab = tab"
+              class="text-xs px-3 py-1 rounded transition-colors"
+              :class="txTab === tab ? 'bg-blue-600 text-white' : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100'">
+              <span x-text="tab"></span>
+            </button>
+          </template>
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead>
+            <tr class="text-gray-500 text-xs uppercase border-b border-gray-200">
+              <th class="text-left py-2 pr-4">Time</th>
+              <th class="text-left py-2 pr-4">Symbol</th>
+              <th class="text-left py-2 pr-4">Side</th>
+              <th class="text-left py-2 pr-4">Type</th>
+              <th class="text-right py-2 pr-4">Qty</th>
+              <th class="text-right py-2 pr-4">Price</th>
+              <th class="text-right py-2 pr-4">Fee</th>
+              <th class="text-right py-2 pr-4">Realised PnL</th>
+              <th class="text-left py-2">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <template x-for="tx in filteredTx" :key="tx.id">
+              <tr class="border-b border-gray-100 hover:bg-gray-50 transition-colors text-sm">
+                <td class="py-2.5 pr-4 text-gray-500 text-xs" x-text="tx.time"></td>
+                <td class="py-2.5 pr-4 font-medium text-gray-900" x-text="tx.symbol"></td>
+                <td class="py-2.5 pr-4">
+                  <span class="px-2 py-0.5 rounded text-xs font-bold" :class="tx.side === 'BUY' ? 'badge-long' : 'badge-short'" x-text="tx.side"></span>
+                </td>
+                <td class="py-2.5 pr-4 text-gray-500" x-text="tx.type"></td>
+                <td class="py-2.5 pr-4 text-right" x-text="tx.qty"></td>
+                <td class="py-2.5 pr-4 text-right text-gray-900" x-text="tx.price"></td>
+                <td class="py-2.5 pr-4 text-right text-gray-500" x-text="tx.fee"></td>
+                <td class="py-2.5 pr-4 text-right font-semibold" :class="tx.pnl >= 0 ? 'positive' : 'negative'" x-text="(tx.pnl > 0 ? '+' : '') + tx.pnl"></td>
+                <td class="py-2.5">
+                  <span class="px-2 py-0.5 rounded-full text-xs" :class="tx.status === 'FILLED' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-500'" x-text="tx.status"></span>
+                </td>
+              </tr>
+            </template>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+  </div><!-- end main -->
+
+<script>
+function dashboard() {
+  return {
+    lastSync: '12:34:05',
+    activeSymbol: 'BTCUSDT',
+    activeTimeframe: '1h',
+    scanFilter: '',
+    txTab: 'ALL',
+    chart: null,
+    candleSeries: null,
+
+    timeframes: ['5m','15m','1h','4h','1d'],
+
+    accountStats: [
+      { label: 'Total Balance', value: '$12,480.52', change: '+$320.40 today', color: 'text-gray-900', changeColor: 'positive', glow: '' },
+      { label: 'Available Margin', value: '$8,210.00', change: '65.8% free', color: 'text-gray-900', changeColor: 'neutral', glow: '' },
+      { label: 'Unrealised PnL', value: '+$384.20', change: '+3.17% overall', color: 'positive', changeColor: 'positive', glow: 'glow-green' },
+      { label: 'Used Margin', value: '$4,270.52', change: '2 positions open', color: 'text-gray-900', changeColor: 'neutral', glow: '' },
+    ],
+
+    watchlist: [
+      { symbol: 'BTCUSDT' },
+      { symbol: 'ETHUSDT' },
+      { symbol: 'SOLUSDT' },
+      { symbol: 'BNBUSDT' },
+    ],
+
+    marketData: {
+      BTCUSDT: { price: '$83,241.50', change: '+2.34', vol: '1.2B', funding: '+0.0102%' },
+      ETHUSDT: { price: '$3,142.80', change: '-1.12', vol: '840M', funding: '-0.0050%' },
+      SOLUSDT: { price: '$142.30',   change: '+4.87', vol: '320M', funding: '+0.0231%' },
+      BNBUSDT: { price: '$598.40',   change: '+0.92', vol: '210M', funding: '+0.0080%' },
+    },
+
+    signals: [
+      { symbol: 'BTCUSDT', signal: 'LONG',  confidence: 78, rsi: 52, ema: 'BULL', atr: '1240' },
+      { symbol: 'ETHUSDT', signal: 'SHORT', confidence: 65, rsi: 71, ema: 'BEAR', atr: '88'   },
+      { symbol: 'SOLUSDT', signal: 'LONG',  confidence: 82, rsi: 44, ema: 'BULL', atr: '6.2'  },
+      { symbol: 'BNBUSDT', signal: 'WAIT',  confidence: 41, rsi: 55, ema: 'NEUT', atr: '12'   },
+    ],
+
+    positions: [
+      { symbol: 'BTCUSDT', side: 'LONG',  size: '0.05 BTC', entry: '$81,200.00', mark: '$83,241.50', liq: '$74,300.00', leverage: 10, pnl: 102.07, pnlPct: 2.51 },
+      { symbol: 'SOLUSDT', side: 'SHORT', size: '20 SOL',   entry: '$148.50',    mark: '$142.30',    liq: '$163.40',    leverage:  5, pnl: 124.00, pnlPct: 4.18 },
+    ],
+
+    markets: [
+      { symbol: 'BTCUSDT', price: '$83,241', change: '+2.34', vol: '1.2B' },
+      { symbol: 'ETHUSDT', price: '$3,142',  change: '-1.12', vol: '840M' },
+      { symbol: 'SOLUSDT', price: '$142.3',  change: '+4.87', vol: '320M' },
+      { symbol: 'BNBUSDT', price: '$598.4',  change: '+0.92', vol: '210M' },
+      { symbol: 'XRPUSDT', price: '$0.612',  change: '-2.10', vol: '180M' },
+      { symbol: 'DOGEUSDT',price: '$0.163',  change: '+1.45', vol: '95M'  },
+      { symbol: 'ADAUSDT', price: '$0.481',  change: '-0.87', vol: '72M'  },
+      { symbol: 'AVAXUSDT',price: '$34.20',  change: '+3.21', vol: '64M'  },
+    ],
+
+    alerts: [
+      { id:1, symbol:'BTCUSDT', condition:'ABOVE', value:'$85,000', type:'PRICE',  triggered:false, time:'' },
+      { id:2, symbol:'ETHUSDT', condition:'BELOW', value:'$3,000',  type:'PRICE',  triggered:true,  time:'11:20' },
+      { id:3, symbol:'SOLUSDT', condition:'SIGNAL','value':'LONG',  type:'SIGNAL', triggered:true,  time:'09:45' },
+    ],
+
+    transactions: [
+      { id:1, time:'2026-04-12 12:10', symbol:'BTCUSDT', side:'BUY',  type:'MARKET', qty:'0.05', price:'$81,200', fee:'$2.03', pnl:0,      status:'FILLED'    },
+      { id:2, time:'2026-04-12 10:32', symbol:'ETHUSDT', side:'SELL', type:'LIMIT',  qty:'1.0',  price:'$3,200',  fee:'$1.60', pnl:58.00,  status:'FILLED'    },
+      { id:3, time:'2026-04-12 09:44', symbol:'SOLUSDT', side:'SELL', type:'MARKET', qty:'20',   price:'$148.50', fee:'$0.74', pnl:0,      status:'FILLED'    },
+      { id:4, time:'2026-04-11 18:05', symbol:'BNBUSDT', side:'BUY',  type:'LIMIT',  qty:'2.0',  price:'$590.00', fee:'$0.59', pnl:0,      status:'CANCELLED' },
+      { id:5, time:'2026-04-11 14:22', symbol:'BTCUSDT', side:'SELL', type:'MARKET', qty:'0.03', price:'$82,100', fee:'$1.23', pnl:124.50, status:'FILLED'    },
+      { id:6, time:'2026-04-11 09:10', symbol:'ETHUSDT', side:'BUY',  type:'LIMIT',  qty:'2.0',  price:'$3,100',  fee:'$3.10', pnl:-40.00, status:'FILLED'    },
+    ],
+
+    get filteredMarkets() {
+      const f = this.scanFilter.toUpperCase()
+      return this.markets.filter(m => m.symbol.includes(f))
+    },
+
+    get filteredTx() {
+      if (this.txTab === 'ALL') return this.transactions
+      return this.transactions.filter(t => t.status === this.txTab)
+    },
+
+    currentPrice() { return this.marketData[this.activeSymbol]?.price || '-' },
+    currentVol()   { return this.marketData[this.activeSymbol]?.vol || '-' },
+    fundingRate()  { return this.marketData[this.activeSymbol]?.funding || '-' },
+    priceChange()  {
+      const c = this.marketData[this.activeSymbol]?.change || '0'
+      return (parseFloat(c) >= 0 ? '+' : '') + c + '%'
+    },
+    priceChangeClass() {
+      const c = parseFloat(this.marketData[this.activeSymbol]?.change || '0')
+      return c >= 0 ? 'positive bg-green-50 px-2 py-0.5 rounded border border-green-200' : 'negative bg-red-50 px-2 py-0.5 rounded border border-red-200'
+    },
+    fundingClass() {
+      const r = this.marketData[this.activeSymbol]?.funding || '0'
+      return parseFloat(r) >= 0 ? 'positive' : 'negative'
+    },
+
+    selectSymbol(sym) {
+      this.activeSymbol = sym
+      this.$nextTick(() => this.renderChart())
+    },
+
+    generateCandles(basePrice, count) {
+      const candles = []
+      let price = basePrice
+      const now = Math.floor(Date.now() / 1000)
+      const interval = 3600
+      for (let i = count; i >= 0; i--) {
+        const open = price
+        const change = (Math.random() - 0.48) * price * 0.022
+        const close = open + change
+        const high = Math.max(open, close) + Math.random() * price * 0.008
+        const low  = Math.min(open, close) - Math.random() * price * 0.008
+        candles.push({ time: now - i * interval, open, high, low, close })
+        price = close
+      }
+      return candles
+    },
+
+    renderChart() {
+      const el = document.getElementById('chart')
+      if (this.chart) { this.chart.remove(); this.chart = null }
+
+      this.chart = LightweightCharts.createChart(el, {
+        width: el.clientWidth,
+        height: 320,
+        layout: { background: { color: '#ffffff' }, textColor: '#374151' },
+        grid: { vertLines: { color: '#f3f4f6' }, horzLines: { color: '#f3f4f6' } },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        timeScale: { borderColor: '#e5e7eb', timeVisible: true },
+        rightPriceScale: { borderColor: '#e5e7eb' },
+      })
+
+      const basePrices = { BTCUSDT: 83241, ETHUSDT: 3142, SOLUSDT: 142, BNBUSDT: 598 }
+      const base = basePrices[this.activeSymbol] || 100
+      const candles = this.generateCandles(base, 80)
+
+      this.candleSeries = this.chart.addCandlestickSeries({
+        upColor: '#3fb950', downColor: '#f85149',
+        borderUpColor: '#3fb950', borderDownColor: '#f85149',
+        wickUpColor: '#3fb950', wickDownColor: '#f85149',
+      })
+      this.candleSeries.setData(candles)
+
+      // EMA line
+      const ema20 = this.calcEMA(candles.map(c => c.close), 20)
+      const emaData = candles.slice(19).map((c, i) => ({ time: c.time, value: parseFloat(ema20[i].toFixed(2)) }))
+      const emaSeries = this.chart.addLineSeries({ color: '#2563eb', lineWidth: 1, priceLineVisible: false })
+      emaSeries.setData(emaData)
+
+      this.chart.timeScale().fitContent()
+
+      window.addEventListener('resize', () => {
+        if (this.chart) this.chart.applyOptions({ width: el.clientWidth })
+      })
+    },
+
+    calcEMA(data, period) {
+      const k = 2 / (period + 1)
+      const ema = [data[0]]
+      for (let i = 1; i < data.length; i++) {
+        ema.push(data[i] * k + ema[i - 1] * (1 - k))
+      }
+      return ema.slice(period - 1)
+    },
+
+    init() {
+      this.$nextTick(() => this.renderChart())
+      setInterval(() => {
+        const now = new Date()
+        this.lastSync = now.toTimeString().slice(0, 8)
+      }, 1000)
+    }
+  }
+}
+</script>
+</body>
+</html>

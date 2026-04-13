@@ -1,0 +1,37 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Claude Code
+.claude
+
+# Playwright MCP
+.playwright-mcp/
+
+# Environment variables
+.env
+
+# Node
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Database
+*.db
+*.sqlite3
+
+# Logs
+*.log
+*.log.*
+log/
+
+# Python version (local tooling)
+.python-version

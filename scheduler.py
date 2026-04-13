@@ -16,6 +16,7 @@ from services.trades import sync_trades
 from services.wallet_transactions import sync_wallet_transactions
 from services.limit_orders import sync_limit_orders
 from services.signal_checker import run_signal_check
+from services.portfolio_snapshot import save_portfolio_snapshot
 import services.balance_socket as balance_socket
 import services.market_socket as market_socket
 
@@ -62,11 +63,17 @@ async def lifespan(app):
                 IntervalTrigger(hours=1),
                 id="run_signal_check",
             )
+            await scheduler.add_schedule(
+                save_portfolio_snapshot,
+                IntervalTrigger(minutes=5),
+                id="save_portfolio_snapshot",
+            )
             await sync_positions()
             await sync_limit_orders()
             await sync_trades()
             await sync_wallet_transactions()
-            await run_signal_check()   # run once immediately on startup
+            await run_signal_check()          # run once immediately on startup
+            await save_portfolio_snapshot()   # initial snapshot on startup
             # Start real-time futures balance socket in background
             socket_task = asyncio.create_task(
                 balance_socket.run(), name="coindcx_balance_socket"
