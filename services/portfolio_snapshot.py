@@ -52,8 +52,10 @@ async def save_portfolio_snapshot() -> None:
         _fw = next((w for w in futures_wallet if w.get("currency_short_name") == "USDT"), {})
     else:
         _fw = futures_wallet
-    futures_balance   = Decimal(str(_fw.get("balance",        0)))
-    futures_available = futures_balance - Decimal(str(_fw.get("locked_balance", 0)))
+    _fw_balance       = Decimal(str(_fw.get("balance",        0)))
+    _fw_locked        = Decimal(str(_fw.get("locked_balance", 0)))
+    futures_balance   = _fw_balance + _fw_locked
+    futures_available = _fw_balance - _fw_locked
 
     db = SessionLocal()
     try:
@@ -72,7 +74,7 @@ async def save_portfolio_snapshot() -> None:
             """),
             {
                 "snapshot_at":            datetime.now(timezone.utc),
-                "spot_usdt_balance":      spot_balance,
+                "spot_usdt_balance":      spot_balance + spot_locked,
                 "spot_usdt_locked":       spot_locked,
                 "total_locked_margin":    total_locked_margin,
                 "total_order_margin":     total_order_margin,

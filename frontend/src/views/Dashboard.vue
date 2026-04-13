@@ -19,13 +19,24 @@
       <div class="flex items-start justify-between mb-5 gap-4 flex-wrap">
         <div>
           <p class="text-xs uppercase tracking-widest font-medium mb-1" style="color: var(--text-label)">Portfolio Value</p>
-          <p class="text-3xl font-bold tracking-tight" style="color: var(--text-primary)">
-            ${{ fmt((summary.spot_balance || 0) + (summary.futures_balance || 0)) }}
-            <span class="text-sm font-medium ml-2"
+          <div class="flex items-baseline gap-3 flex-wrap">
+            <p class="text-3xl font-bold tracking-tight" style="color: var(--text-primary)">
+              ${{ fmt((summary.spot_balance || 0) + (summary.futures_balance || 0)) }}
+            </p>
+            <span v-if="chartPctChange !== null"
+              class="text-sm font-semibold px-2 py-0.5 rounded-md"
+              :style="chartTrend === 'up'
+                ? 'background: rgba(16,185,129,0.12); color: #10b981; border: 1px solid rgba(16,185,129,0.25)'
+                : chartTrend === 'down'
+                  ? 'background: rgba(239,68,68,0.12); color: #ef4444; border: 1px solid rgba(239,68,68,0.25)'
+                  : 'background: rgba(148,163,184,0.1); color: #94a3b8; border: 1px solid rgba(148,163,184,0.2)'">
+              {{ chartPctChange >= 0 ? '▲' : '▼' }} {{ Math.abs(chartPctChange).toFixed(2) }}%
+            </span>
+            <span class="text-sm font-medium"
               :style="summary.unrealised_pnl >= 0 ? 'color: #10b981' : 'color: #ef4444'">
               {{ summary.unrealised_pnl >= 0 ? '+' : '' }}${{ fmt(summary.unrealised_pnl) }} unrealised
             </span>
-          </p>
+          </div>
         </div>
 
         <!-- Time-range + custom date filters -->
@@ -57,13 +68,24 @@
         </div>
       </div>
 
-      <div ref="chartEl" style="height: 260px">
-        <div v-if="loading" class="flex items-center justify-center h-full text-sm" style="color: var(--text-muted)">
-          Loading…
+      <div class="relative" style="height: 260px">
+        <div ref="chartEl" style="height: 260px">
+          <div v-if="loading" class="flex items-center justify-center h-full text-sm" style="color: var(--text-muted)">
+            Loading…
+          </div>
+          <div v-else-if="!chartHasData" class="flex items-center justify-center h-full text-sm" style="color: var(--text-muted)">
+            No data for selected range
+          </div>
         </div>
-        <div v-else-if="!chartHasData" class="flex items-center justify-center h-full text-sm" style="color: var(--text-muted)">
-          No data for selected range
-        </div>
+        <!-- Crosshair tooltip -->
+        <transition name="fade">
+          <div v-if="tooltipVal !== null"
+            class="absolute top-2 left-3 pointer-events-none px-3 py-2 rounded-lg text-xs font-medium"
+            style="background: rgba(15,23,42,0.85); border: 1px solid rgba(255,255,255,0.08); backdrop-filter: blur(8px)">
+            <span style="color: var(--text-muted)">{{ tooltipTime }}</span>
+            <span class="ml-3 text-sm font-bold" style="color: var(--text-primary)">${{ fmt(tooltipVal) }}</span>
+          </div>
+        </transition>
       </div>
     </div>
 
@@ -289,32 +311,77 @@ const stats = computed(() => [
 ])
 
 // ── Chart ─────────────────────────────────────────────────────────────────────
+const chartTrend   = ref('flat')   // 'up' | 'down' | 'flat'
+const chartPctChange = ref(null)   // e.g. +2.34 or -1.10
+const tooltipVal   = ref(null)
+const tooltipTime  = ref(null)
+
+function trendColors(trend) {
+  if (trend === 'up')   return { line: '#10b981', top: 'rgba(16,185,129,0.22)', bottom: 'rgba(16,185,129,0.01)' }
+  if (trend === 'down') return { line: '#ef4444', top: 'rgba(239,68,68,0.22)',  bottom: 'rgba(239,68,68,0.01)'  }
+  return                       { line: '#3b82f6', top: 'rgba(59,130,246,0.22)', bottom: 'rgba(59,130,246,0.01)' }
+}
+
 function initChart() {
   if (!chartEl.value || chart) return
   const isDark = !document.documentElement.classList.contains('light')
+  const c = trendColors(chartTrend.value)
   chart = createChart(chartEl.value, {
     width: chartEl.value.clientWidth,
     height: 260,
     layout: {
       background: { color: 'transparent' },
       textColor: isDark ? '#94a3b8' : '#64748b',
+      fontSize: 11,
     },
     grid: {
-      vertLines: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' },
-      horzLines: { color: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' },
+      vertLines: { color: isDark ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.03)' },
+      horzLines: { color: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)' },
     },
-    crosshair: { mode: 1 },
-    rightPriceScale: { borderColor: 'transparent' },
+    crosshair: {
+      mode: 1,
+      vertLine: { color: 'rgba(148,163,184,0.4)', labelBackgroundColor: '#1e293b' },
+      horzLine: { color: 'rgba(148,163,184,0.4)', labelBackgroundColor: '#1e293b' },
+    },
+    rightPriceScale: {
+      borderColor: 'transparent',
+      scaleMargins: { top: 0.1, bottom: 0.1 },
+    },
     timeScale: { borderColor: 'transparent', timeVisible: true, secondsVisible: false },
     handleScroll: true,
     handleScale: true,
   })
   areaSeries = chart.addAreaSeries({
-    lineColor: '#3b82f6',
-    topColor: 'rgba(59,130,246,0.25)',
-    bottomColor: 'rgba(59,130,246,0.02)',
+    lineColor: c.line,
+    topColor: c.top,
+    bottomColor: c.bottom,
     lineWidth: 2,
     priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
+    crosshairMarkerVisible: true,
+    crosshairMarkerRadius: 5,
+    crosshairMarkerBorderColor: '#ffffff30',
+    crosshairMarkerBackgroundColor: c.line,
+    lastValueVisible: true,
+    priceLineVisible: true,
+    priceLineColor: c.line,
+    priceLineWidth: 1,
+    priceLineStyle: 2,  // dashed
+  })
+
+  // Crosshair tooltip
+  chart.subscribeCrosshairMove(param => {
+    if (param.point && param.seriesData && areaSeries) {
+      const d = param.seriesData.get(areaSeries)
+      if (d) {
+        tooltipVal.value  = d.value
+        tooltipTime.value = param.time
+          ? new Date(param.time * 1000).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+          : null
+        return
+      }
+    }
+    tooltipVal.value  = null
+    tooltipTime.value = null
   })
 
   const ro = new ResizeObserver(() => {
@@ -354,16 +421,60 @@ function applyChartFilter() {
   }
 
   // History arrives newest-first; sort oldest → newest for the chart
-  const points = rows
+  let points = rows
     .slice()
     .sort((a, b) => new Date(a.snapshot_at) - new Date(b.snapshot_at))
     .map(r => ({
       time:  Math.floor(new Date(r.snapshot_at).getTime() / 1000),
-      value: Number(r.spot_usdt_balance ?? 0) + Number(r.futures_balance ?? 0),
+      // total = spot (free+locked) + futures — spot_usdt_locked covers historical rows
+      // recorded before the locked-balance fix was deployed
+      value: Number(r.spot_usdt_balance ?? 0)
+           + Number(r.spot_usdt_locked  ?? 0)
+           + Number(r.futures_balance   ?? 0),
     }))
     .filter((p, i, arr) => i === 0 || p.time > arr[i - 1].time)
 
+  // Thin data points based on preset for cleaner x-axis granularity
+  // Map presets to desired minimum interval between points (seconds)
+  const intervalMap = {
+    '4H':  600,      // ~10 min intervals for 4H view
+    '1D':  3600,     // 1 hour intervals for daily
+    '1W':  21600,    // 6 hour intervals for weekly
+    '1M':  86400,    // 1 day intervals for monthly
+    '3M':  86400,    // 1 day intervals for quarterly
+    '1Y':  259200,   // 3 day intervals for yearly
+    'ALL': 604800,   // 1 week intervals for all-time
+  }
+  const minInterval = intervalMap[chartPreset.value] || 3600
+
+  if (minInterval > 600) {  // Only thin if interval > 10 min
+    points = points.filter((p, i, arr) => i === 0 || i === arr.length - 1 || p.time - arr[i - 1].time >= minInterval)
+  }
+
   chartHasData.value = points.length > 0
+
+  // Determine trend and % change
+  if (points.length >= 2) {
+    const first = points[0].value
+    const last  = points[points.length - 1].value
+    const pct   = first > 0 ? ((last - first) / first) * 100 : 0
+    chartPctChange.value = pct
+    chartTrend.value = pct > 0.001 ? 'up' : pct < -0.001 ? 'down' : 'flat'
+  } else {
+    chartTrend.value     = 'flat'
+    chartPctChange.value = null
+  }
+
+  // Recolor series based on trend
+  const c = trendColors(chartTrend.value)
+  areaSeries.applyOptions({
+    lineColor: c.line,
+    topColor:  c.top,
+    bottomColor: c.bottom,
+    crosshairMarkerBackgroundColor: c.line,
+    priceLineColor: c.line,
+  })
+
   areaSeries.setData(points)
   if (points.length) chart.timeScale().fitContent()
 }
@@ -418,3 +529,8 @@ onUnmounted(() => {
   if (chart) { chart.remove(); chart = null }
 })
 </script>
+
+<style scoped>
+.fade-enter-active, .fade-leave-active { transition: opacity 0.15s ease; }
+.fade-enter-from, .fade-leave-to       { opacity: 0; }
+</style>

@@ -102,7 +102,7 @@ function fmt(n) {
 async function load() {
   try {
     const res = await axios.get('/api/positions')
-    positions.value = res.data
+    positions.value = res.data.active || []
   } catch (e) {
     console.error('Positions fetch error:', e)
   } finally {

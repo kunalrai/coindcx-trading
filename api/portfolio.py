@@ -130,7 +130,7 @@ async def portfolio_summary(db: Session = Depends(get_db)):
 
     _fw_balance  = Decimal(str(_fw_usdt.get("balance",        0)))
     _fw_locked   = Decimal(str(_fw_usdt.get("locked_balance", 0)))
-    futures_balance   = _fw_balance
+    futures_balance   = _fw_balance + _fw_locked
     futures_available = _fw_balance - _fw_locked
 
     # Persist snapshot to portfolio table
@@ -165,7 +165,7 @@ async def portfolio_summary(db: Session = Depends(get_db)):
     db.commit()
 
     _balance_log.info(
-        "spot_balance=%.4f spot_locked=%.4f available_margin=%.4f "
+        "spot_total=%.4f spot_locked=%.4f available_margin=%.4f "
         "used_margin=%.4f user_margin=%.4f order_margin=%.4f "
         "unrealised_pnl=%.4f futures_balance=%.4f futures_available=%.4f "
         "active_positions=%d",
@@ -176,7 +176,7 @@ async def portfolio_summary(db: Session = Depends(get_db)):
     )
 
     return {
-        "spot_balance":         float(spot_balance),
+        "spot_balance":         float(spot_balance + spot_locked),
         "available_margin":     float(available_margin),
         "used_margin":          float(total_locked_margin),
         "user_margin":          float(total_user_margin),
