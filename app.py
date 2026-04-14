@@ -46,6 +46,7 @@ from api.trading import router as trading_router
 from api.ws import router as ws_router
 from api.ws_market import router as ws_market_router
 from api.alerts import router as alerts_router
+from api.routes.scheduler import router as scheduler_router
 
 app = FastAPI(lifespan=lifespan)
 templates = Jinja2Templates(directory="templates")
@@ -79,6 +80,7 @@ app.include_router(trading_router)
 app.include_router(ws_router)
 app.include_router(ws_market_router)
 app.include_router(alerts_router)
+app.include_router(scheduler_router)
 
 
 @app.get("/", response_class=HTMLResponse)
