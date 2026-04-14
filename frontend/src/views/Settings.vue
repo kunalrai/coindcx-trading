@@ -72,6 +72,17 @@
       </div>
     </div>
 
+    <!-- Scheduler Tasks -->
+    <div class="space-y-3">
+      <h2 class="text-xs font-semibold uppercase tracking-widest" style="color: var(--text-muted)">Scheduler Tasks</h2>
+      <div v-if="tasksLoading" class="text-xs" style="color: var(--text-muted)">Loading tasks...</div>
+      <div v-else-if="schedulerTasks.length === 0" class="text-xs px-3 py-2 rounded-lg"
+        style="background: rgba(107,114,128,0.1); border: 1px solid rgba(107,114,128,0.2); color: var(--text-muted)">
+        No scheduler tasks available
+      </div>
+      <SchedulerTask v-for="task in schedulerTasks" :key="task.task_id" :task="task" />
+    </div>
+
     <!-- Telegram -->
     <div class="glass-bright p-6 space-y-4">
       <h2 class="text-xs font-semibold uppercase tracking-widest" style="color: var(--text-muted)">Telegram Alerts</h2>
@@ -122,6 +133,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
+import SchedulerTask from '../components/SchedulerTask.vue'
 
 const form = ref({
   api_key:              '',
@@ -137,6 +149,9 @@ const message = ref(null)
 
 const testingTelegram = ref(false)
 const telegramMessage = ref(null)
+
+const schedulerTasks = ref([])
+const tasksLoading = ref(false)
 
 async function testTelegram() {
   testingTelegram.value = true
@@ -162,6 +177,17 @@ onMounted(async () => {
     Object.assign(form.value, res.data)
   } catch {
     // no settings yet — use defaults
+  }
+
+  // Load scheduler tasks
+  tasksLoading.value = true
+  try {
+    const res = await axios.get('/api/scheduler/tasks')
+    schedulerTasks.value = res.data.items
+  } catch {
+    // Failed to load tasks — just proceed without them
+  } finally {
+    tasksLoading.value = false
   }
 })
 
